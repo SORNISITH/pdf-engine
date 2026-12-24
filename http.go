@@ -72,6 +72,13 @@ func (e *Engine) servePage(w http.ResponseWriter, r *http.Request) {
 		e.fail(w, ErrNotFound)
 		return
 	}
+	// The browser asks every time, so access is checked again after sign-out.
+	w.Header().Set("Cache-Control", "private, no-cache")
+	tag := `W/"` + key + "-" + strconv.Itoa(n) + `"`
+	if r.Header.Get("If-None-Match") == tag {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
 	path, err := e.render(r.Context(), file, key, n)
 	if err != nil {
 		e.fail(w, err)
@@ -85,7 +92,7 @@ func (e *Engine) servePage(w http.ResponseWriter, r *http.Request) {
 	defer f.Close()
 	h := w.Header()
 	h.Set("Content-Type", "image/svg+xml")
-	h.Set("Cache-Control", "private, max-age=86400")
+	h.Set("ETag", tag)
 	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:")
 	h.Set("Vary", "Accept-Encoding")
 	if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {

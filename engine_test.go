@@ -54,3 +54,47 @@ func TestSources(t *testing.T) {
 		t.Fatalf("missing: %v", err)
 	}
 }
+
+type onePage struct{}
+
+func (onePage) Info(context.Context, string) ([]PageSize, error) {
+	return []PageSize{{W: 1, H: 1}}, nil
+}
+func (onePage) Page(_ context.Context, _ string, _ int, out string) error {
+	return os.WriteFile(out, []byte("<svg/>"), 0o600)
+}
+
+func TestGroupAndCache(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(dir+"/a.pdf", []byte("%PDF"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := gin.New()
+	signedIn := true
+	auth := func(c *gin.Context) {
+		if !signedIn {
+			c.AbortWithStatus(http.StatusUnauthorized)
+		}
+	}
+	if err := New(Config{Router: r.Group("/v1"), Source: DirSource(dir), Renderer: onePage{}, CacheDir: t.TempDir(), Middleware: []gin.HandlerFunc{auth}}).Init(); err != nil {
+		t.Fatal(err)
+	}
+	get := func(tag string) *httptest.ResponseRecorder {
+		w, q := httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/v1/pdf/docs/a/pages/1", nil)
+		q.Header.Set("If-None-Match", tag)
+		r.ServeHTTP(w, q)
+		return w
+	}
+	first := get("")
+	tag := first.Header().Get("ETag")
+	if first.Code != http.StatusOK || first.Body.String() != "<svg/>" || tag == "" || first.Header().Get("Cache-Control") != "private, no-cache" {
+		t.Fatal(first.Code, first.Header(), first.Body)
+	}
+	if again := get(tag); again.Code != http.StatusNotModified || again.Body.Len() != 0 {
+		t.Fatal("same page", again.Code)
+	}
+	signedIn = false
+	if w := get(tag); w.Code != http.StatusUnauthorized {
+		t.Fatal("after sign-out", w.Code)
+	}
+}

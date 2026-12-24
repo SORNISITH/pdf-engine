@@ -144,7 +144,11 @@ func (e *Engine) Init() error {
 		return err
 	}
 	if e.cfg.Router != nil {
-		handlers := append(append([]gin.HandlerFunc{}, e.cfg.Middleware...), gin.WrapH(e.Handler(e.cfg.Prefix)))
+		base := ""
+		if group, ok := e.cfg.Router.(interface{ BasePath() string }); ok {
+			base = strings.TrimRight(group.BasePath(), "/")
+		}
+		handlers := append(append([]gin.HandlerFunc{}, e.cfg.Middleware...), gin.WrapH(e.Handler(base+e.cfg.Prefix)))
 		e.cfg.Router.GET(e.cfg.Prefix+"/*path", handlers...)
 	}
 	return nil
