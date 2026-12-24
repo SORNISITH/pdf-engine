@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en" style="--scale:{{SCALE}}">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Reader</title>
+<link rel="stylesheet" href="../viewer.css">
+<body>
+<header class="bar">
+  <div class="title" id="title">Loading…</div>
+  <nav class="pager" aria-label="Pages">
+    <button id="prev" class="btn" aria-label="Previous page" title="Previous (←)">&#8249;</button>
+    <form id="jump" class="jump">
+      <input id="page" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" aria-label="Page number" value="1">
+      <span class="of">/ <b id="total">–</b></span>
+    </form>
+    <button id="next" class="btn" aria-label="Next page" title="Next (→)">&#8250;</button>
+  </nav>
+  <div class="zoom" aria-label="Zoom">
+    <button id="out" class="btn" aria-label="Zoom out" title="Zoom out (−)">&minus;</button>
+    <button id="fit" class="btn pct" aria-label="Fit width" title="Fit width (0)">100%</button>
+    <button id="in" class="btn" aria-label="Zoom in" title="Zoom in (+)">+</button>
+  </div>
+</header>
+<div class="progress"><i id="bar"></i></div>
+<main id="scroll"><div id="doc"></div><p id="msg" class="msg" hidden></p></main>
+<script src="../viewer.js"></script>
+</body>
+</html>

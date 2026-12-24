@@ -1,0 +1,9 @@
+[
+  {
+    "method": "GET",
+    "path": "/pdf/view/sample",
+    "label": "Read sample PDF",
+    "description": "Redirects to login when signed out",
+    "expect_status": 303
+  }
+]
