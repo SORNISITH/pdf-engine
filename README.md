@@ -36,6 +36,7 @@ http.Handle("/pdf/", pdf.Handler("/pdf"))
 |  |  | `Sources{Files{...}, DirSource("./pdfs")}` -> first match |
 | `Renderer` | `Renderer` | `Poppler{}` |
 | `CacheDir` | `string` | `"./.pdfcache"` |
+| `CacheSize` | `int64` | `1 << 30` (1 GB); pages nobody opened for the longest time are deleted first |
 | `Workers` | `int` | `2` |
 | `Timeout` | `time.Duration` | `20s` |
 | `Logger` | `*slog.Logger` | `slog.Default()` |
@@ -108,5 +109,4 @@ go run ./example   # http://127.0.0.1:7274/pdf/view/book
 
 - Poppler is a separate program with its own license (GPL): it is not part of this module.
 - No text select, search, links.
-- Cache never pruned.
 - Access check = your `Source`.

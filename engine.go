@@ -20,8 +20,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -77,12 +79,13 @@ func (s Sources) Path(ctx context.Context, id string) (string, error) {
 
 // Config [Public]: settings and dependencies.
 type Config struct {
-	Source   Source        // default DirSource("./pdfs")
-	Renderer Renderer      // default Poppler{}
-	CacheDir string        // default ./.pdfcache
-	Workers  int           // concurrent renders, default 2
-	Timeout  time.Duration // per render, default 20s
-	Logger   *slog.Logger  // default slog.Default()
+	Source    Source        // default DirSource("./pdfs")
+	Renderer  Renderer      // default Poppler{}
+	CacheDir  string        // default ./.pdfcache
+	CacheSize int64         // default 1 << 30 (1 GB), the pages nobody opened for the longest time go first
+	Workers   int           // concurrent renders, default 2
+	Timeout   time.Duration // per render, default 20s
+	Logger    *slog.Logger  // default slog.Default()
 
 	Scale float64 // size of the bar and the page, default 1.5, 0.5 to 3; phones keep 1
 
@@ -95,7 +98,9 @@ type Config struct {
 type Engine struct {
 	cfg   Config
 	slots chan struct{}
-	info  sync.Map // key -> []PageSize
+	info  sync.Map     // key -> []PageSize
+	used  atomic.Int64 // bytes in CacheDir
+	clean sync.Mutex
 }
 
 // New [Public]: creates the engine.
@@ -111,6 +116,9 @@ func New(cfg Config) *Engine {
 	}
 	if cfg.CacheDir == "" {
 		cfg.CacheDir = "./.pdfcache"
+	}
+	if cfg.CacheSize <= 0 {
+		cfg.CacheSize = 1 << 30
 	}
 	if cfg.Workers <= 0 {
 		cfg.Workers = 2
@@ -142,6 +150,9 @@ func (e *Engine) Init() error {
 	}
 	if err := os.MkdirAll(e.cfg.CacheDir, 0o700); err != nil {
 		return err
+	}
+	if err := e.prune(); err != nil {
+		return fmt.Errorf("pdf-engine: %w", err)
 	}
 	if e.cfg.Router != nil {
 		base := ""
@@ -185,6 +196,8 @@ func (e *Engine) pages(ctx context.Context, file, key string) ([]PageSize, error
 func (e *Engine) render(ctx context.Context, file, key string, page int) (string, error) {
 	out := filepath.Join(e.cfg.CacheDir, fmt.Sprintf("%s-%d.svgz", key, page))
 	if _, err := os.Stat(out); err == nil {
+		now := time.Now()
+		_ = os.Chtimes(out, now, now) // opened now, so it stays longer
 		return out, nil
 	}
 	select {
@@ -210,7 +223,58 @@ func (e *Engine) render(ctx context.Context, file, key string, page int) (string
 	if err := compress(svg, gz); err != nil {
 		return "", err
 	}
-	return out, os.Rename(gz, out)
+	info, err := os.Stat(gz)
+	if err != nil {
+		return "", err
+	}
+	if err := os.Rename(gz, out); err != nil {
+		return "", err
+	}
+	if e.used.Add(info.Size()) > e.cfg.CacheSize {
+		if err := e.prune(); err != nil {
+			e.cfg.Logger.Error("pdf-engine: clean the cache", "error", err)
+		}
+	}
+	return out, nil
+}
+
+var cached = regexp.MustCompile(`^[0-9a-f]{24}-[0-9]+\.svgz$`)
+
+// prune [Private]: counts the cache; over CacheSize the oldest pages go until 80% is left.
+func (e *Engine) prune() error {
+	e.clean.Lock()
+	defer e.clean.Unlock()
+	entries, err := os.ReadDir(e.cfg.CacheDir)
+	if err != nil {
+		return err
+	}
+	var pages []os.FileInfo
+	var total int64
+	for _, entry := range entries {
+		info, err := entry.Info()
+		if err != nil {
+			continue // gone already
+		}
+		if cached.MatchString(info.Name()) {
+			pages, total = append(pages, info), total+info.Size()
+		} else if info.IsDir() && strings.HasPrefix(info.Name(), "tmp-") && time.Since(info.ModTime()) > time.Hour {
+			_ = os.RemoveAll(filepath.Join(e.cfg.CacheDir, info.Name())) // left after a crash
+		}
+	}
+	if total > e.cfg.CacheSize {
+		slices.SortFunc(pages, func(a, b os.FileInfo) int { return a.ModTime().Compare(b.ModTime()) })
+		for _, page := range pages[:len(pages)-1] {
+			if total <= e.cfg.CacheSize/5*4 {
+				break
+			}
+			if err := os.Remove(filepath.Join(e.cfg.CacheDir, page.Name())); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+			total -= page.Size()
+		}
+	}
+	e.used.Store(total)
+	return nil
 }
 
 // compress [Private]: writes a gzip copy of a file.

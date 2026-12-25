@@ -5,7 +5,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 )
@@ -96,5 +98,53 @@ func TestGroupAndCache(t *testing.T) {
 	signedIn = false
 	if w := get(tag); w.Code != http.StatusUnauthorized {
 		t.Fatal("after sign-out", w.Code)
+	}
+}
+
+func TestCacheSize(t *testing.T) {
+	dir, cache := t.TempDir(), t.TempDir()
+	names := []string{"a", "b", "c", "d", "e", "f"}
+	for _, name := range names {
+		if err := os.WriteFile(filepath.Join(dir, name+".pdf"), []byte("%PDF"+name), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mine := filepath.Join(cache, "mine.txt")
+	if err := os.WriteFile(mine, []byte("not a page"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e := New(Config{Source: DirSource(dir), Renderer: onePage{}, CacheDir: cache, CacheSize: 100})
+	if err := e.Init(); err != nil {
+		t.Fatal(err)
+	}
+	page := func(name string) string {
+		t.Helper()
+		file, key, err := e.open(t.Context(), name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := e.render(t.Context(), file, key, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(out); err != nil {
+			t.Fatal("the new page is gone: ", err)
+		}
+		time.Sleep(5 * time.Millisecond)
+		return out
+	}
+	first := page("a")
+	for _, name := range names[1:] {
+		page(name)
+		page("a") // opened all the time, so it stays
+	}
+	if _, err := os.Stat(first); err != nil {
+		t.Error("a page in use was deleted")
+	}
+	if _, err := os.Stat(mine); err != nil {
+		t.Error("deleted a file that is not a page")
+	}
+	if files, _ := filepath.Glob(cache + "/*.svgz"); len(files) < 2 || len(files) >= len(names) || e.used.Load() > 100 {
+		t.Error("cache: ", len(files), " files, ", e.used.Load(), " bytes")
 	}
 }
