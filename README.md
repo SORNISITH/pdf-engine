@@ -60,6 +60,15 @@ func (MuPDF) Page(ctx context.Context, file string, page int, out string) error 
 pdfengine.New(pdfengine.Config{Router: router, Source: S3Source{}, Renderer: MuPDF{}})
 ```
 
+## Theme
+
+Colors, font, gap, corners, borders and shadows come from [theme-ui](https://github.com/SORNISITH/theme-ui). Without it: the default look, light or dark.
+
+```go
+themeui.New(themeui.Config{Router: router, Theme: themeui.Nord}).Init() // all UI modules
+themeui.Config{Pages: map[string]themeui.Theme{"/pdf": themeui.Dracula}} // only the viewer
+```
+
 ## API
 
 - `pdfengine.New(config Config) *Engine`
