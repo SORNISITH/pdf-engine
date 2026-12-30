@@ -1,5 +1,7 @@
 # pdf-engine: PDF viewer for Go
 
+**[Example](https://sornisith.github.io/example/pdf-engine)**
+
 Shows PDF files in the browser, page by page, with zoom and page links. Pages are turned into SVG on the server with Poppler and cached, so the PDF file itself is never sent.
 
 ![pdf-engine](screenshot.png)
